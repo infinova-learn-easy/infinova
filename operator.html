@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Infinova Operator</title>
+<style>
+body{margin:0;background:#f8f5ec;color:#1c2450;font:16px/1.5 system-ui,sans-serif}main{max-width:640px;margin:auto;padding:16px}
+textarea{width:100%;box-sizing:border-box;border:1px solid #cfc8b4;border-radius:12px;padding:10px;font:inherit}input,select,button{box-sizing:border-box;width:100%;min-height:46px;border:1px solid #cfc8b4;border-radius:12px;padding:0 12px;font:inherit;background:#fff;color:#1c2450;margin:4px 0}
+button{font-weight:700}.go{background:#1c2450;color:#fff}.bad{color:#b3261e}.card{background:#fff;border-radius:18px;padding:14px;margin:10px 0;white-space:pre-line;overflow-wrap:anywhere}
+label{display:block;font-size:13px;font-weight:600}img{width:80px;height:80px;border-radius:12px;object-fit:cover;margin:4px}[hidden]{display:none!important}
+</style></head><body><main>
+<h1>Infinova Operator</h1><p id="msg" role="status"></p>
+<div id="login"><button class="go" id="google">Sign in with Google</button><input id="le" type="email" placeholder="Operator email" aria-label="Email"><input id="lp" type="password" placeholder="Password" aria-label="Password"><button id="elogin">Sign in with email</button><button id="forgot">Forgot password?</button></div>
+<div id="list" hidden><button class="go" id="gocontent">Notes and tests: publish</button><h2>Class change requests</h2><div id="reqs"></div><h2>Students</h2><input id="q" placeholder="Search name, email, mobile or class" aria-label="Search"><div id="students"></div><button id="reload">Refresh</button><button id="out">Log out</button></div>
+<div id="one" hidden><button id="back">← Back</button><div class="card" id="info"></div><img id="dp" alt="Student photo">
+<div id="fields"></div>
+<button class="go" id="save">Save changes</button><button id="reset">Send password reset email</button><button id="block"></button><button id="del" class="bad">Delete student details</button>
+<h2>History</h2><div id="hist"></div></div>
+<div id="content" hidden><button id="cback">← Back</button><h2>Publish notes or a test</h2>
+<select id="ctype" aria-label="Type"><option value="note">Notes</option><option value="test">Test</option></select>
+<select id="ccls" aria-label="Class"></select><select id="csub" aria-label="Subject"></select>
+<input id="cch" placeholder="Chapter name" aria-label="Chapter name"><label><input type="checkbox" id="cfree" style="width:auto;min-height:0"> Free for everyone in this class</label>
+<textarea id="ctext" rows="8" placeholder="Notes: type or paste here" aria-label="Notes"></textarea>
+<input id="cvid" placeholder="Video or PDF link (https, optional)" aria-label="Link">
+<textarea id="cqs" rows="8" placeholder="Test questions, one per line:&#10;Question | correct | wrong | wrong | wrong | explanation" aria-label="Questions"></textarea>
+<input id="cmin" type="number" min="1" value="10" aria-label="Test minutes">
+<button class="go" id="pub">Publish</button><button id="cnew">Clear form</button><h2>Published</h2><div id="items"></div></div>
+</main>
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import * as A from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import * as F from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+const app=initializeApp({apiKey:"AIzaSyDCGnLUbAfccxGsFGd9JwwWrdTMgs86MzM",authDomain:"infinova-576b4.firebaseapp.com",projectId:"infinova-576b4",appId:"1:971568615564:web:190f342d9eb753c14deba9"}),db=F.getFirestore(app,'default');
+const auth=A.initializeAuth(app,{persistence:A.inMemoryPersistence,popupRedirectResolver:A.browserPopupRedirectResolver});
+const OPS=['mainaksaha330@gmail.com','infinova001@gmail.com'],$=i=>document.getElementById(i),say=t=>$('msg').textContent=t,show=v=>['login','list','one','content'].forEach(x=>$(x).hidden=x!==v);
+const run=async f=>{say('Please wait…');try{say('');await f()}catch(e){say('Error: '+(e.code||e.message))}};
+const el=(tag,text,cls)=>{const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e};
+const FIELDS=[['name','Student’s name'],['dob','Date of birth','date'],['father','Father’s name'],['mother','Mother’s name'],['mobile','Mobile'],['cls','Class',[6,7,8,9,10,11,12].map(n=>'Class '+n)],['plan','Plan',['Free','Bronze','Silver','Gold','Diamond','Royal']],['until','Plan ends on','date'],['mobileVerified','Mobile status',['Not verified','Verified']]];
+for(const [k,l,t] of FIELDS){const lab=el('label',l),i=document.createElement(Array.isArray(t)?'select':'input');i.id='f_'+k;if(Array.isArray(t))t.forEach(o=>i.append(el('option',o)));else i.type=t||'text';lab.append(i);$('fields').append(lab)}
+let all=[],cur;
+const day=t=>t?t.toDate().toLocaleDateString('en-CA'):'';
+const form=s=>({name:s.name,dob:s.dob,father:s.father,mother:s.mother,mobile:s.mobile,cls:s.cls,plan:s.plan||'Free',until:day(s.planUntil),mobileVerified:s.mobileVerified?'Verified':'Not verified'});
+function draw(){const q=$('q').value.toLowerCase();$('students').replaceChildren(...all.filter(s=>[s.name,s.email,s.mobile,s.cls].join(' ').toLowerCase().includes(q)).map(s=>{const b=el('button',`${s.name} · ${s.cls}${s.blocked?' · BLOCKED':''}`);b.onclick=()=>run(()=>open_(s.id));return b}))}
+async function load(){all=(await F.getDocs(F.collection(db,'students'))).docs.map(d=>({id:d.id,...d.data()}));draw();
+const r=(await F.getDocs(F.collection(db,'requests'))).docs.filter(d=>d.data().status==='pending');
+$('reqs').replaceChildren(...(r.length?r.map(d=>{const x=d.data(),c=el('div',`${x.email}\n${x.from} → ${x.cls}`,'card');for(const [t,ok] of [['Approve',true],['Reject',false]]){const b=el('button',t);b.onclick=()=>run(async()=>{if(ok)await change(d.id,{cls:x.cls});await F.updateDoc(d.ref,{status:ok?'approved':'rejected'});await load()});c.append(b)}return c}):[el('p','None')]));show('list')}
+async function change(id,n){const ref=F.doc(db,'students',id),before=(await F.getDoc(ref)).data(),h=F.doc(F.collection(ref,'history')),w=F.writeBatch(db);w.update(ref,{...n,last:h.id});w.set(h,{by:auth.currentUser.email,at:F.serverTimestamp(),action:'edit',before,after:{...before,...n,last:h.id}});await w.commit()}
+async function open_(id){const ref=F.doc(db,'students',id),s=(await F.getDoc(ref)).data();cur={id,...s};
+$('info').textContent=`${s.name}\n${s.email}\nID: INF-${id.slice(0,6).toUpperCase()}${s.blocked?'\nBLOCKED':''}`;
+const v=form(s);for(const [k] of FIELDS)$('f_'+k).value=v[k];
+$('dp').hidden=!String(s.photo||'').startsWith('data:image/');if(!$('dp').hidden)$('dp').src=s.photo;
+$('block').textContent=s.blocked?'Unblock account':'Block account';
+const hs=(await F.getDocs(F.query(F.collection(ref,'history'),F.orderBy('at','desc'),F.limit(30)))).docs.map(d=>d.data());
+$('hist').replaceChildren(...(hs.length?hs.map(h=>{const a=h.after||{},b=h.before||{},diff=Object.keys(a).filter(k=>!['last','photo','created','planUntil'].includes(k)&&a[k]!==b[k]).map(k=>`${k}: ${b[k]??'—'} → ${a[k]}`);if(day(a.planUntil)!==day(b.planUntil))diff.push(`plan ends: ${day(b.planUntil)||'—'} → ${day(a.planUntil)||'—'}`);
+const c=el('div',[`${h.at?.toDate().toLocaleString('en-IN')} · ${h.by}`,h.action,...diff].join('\n'),'card');if(a.photo!==b.photo)for(const p of [b.photo,a.photo])if(String(p).startsWith('data:image/')){const i=el('img','');i.src=p;i.alt='Old or new photo';c.append(i)}return c}):[el('p','No changes yet')]));show('one');scrollTo(0,0)}
+$('save').onclick=()=>run(async()=>{const old=form(cur),n={};for(const [k] of FIELDS){const v=$('f_'+k).value.trim();if(v!==old[k]){if(k==='until')n.planUntil=v?F.Timestamp.fromDate(new Date(v+'T23:59:59')):null;else if(k==='mobileVerified')n[k]=v==='Verified';else n[k]=v}}
+if(!Object.keys(n).length)return say('Nothing changed.');if(n.mobile&&!('mobileVerified' in n))n.mobileVerified=false;
+await change(cur.id,n);await open_(cur.id);say('Saved.')});
+$('block').onclick=()=>run(async()=>{if(!confirm((cur.blocked?'Unblock ':'Block ')+cur.name+'?'))return;await change(cur.id,{blocked:!cur.blocked});await open_(cur.id)});
+$('reset').onclick=()=>run(async()=>{await A.sendPasswordResetEmail(auth,cur.email);say('Reset email sent.')});
+$('del').onclick=()=>run(async()=>{if(!confirm('Delete details of '+cur.name+'? This cannot be undone.'))return;const ref=F.doc(db,'students',cur.id);await F.setDoc(F.doc(F.collection(ref,'history')),{by:auth.currentUser.email,at:F.serverTimestamp(),action:'deleted'});await F.deleteDoc(ref);await load();say('Deleted. Also delete the login in Firebase Authentication.')});
+for(let n=6;n<=12;n++)$('ccls').append(el('option','Class '+n));
+for(const x of ['Maths','Science','Physics','Chemistry','Biology','English','Social Science','Computer'])$('csub').append(el('option',x));
+let eid=null;
+function clearForm(){eid=null;for(const i of ['cch','ctext','cvid','cqs'])$(i).value='';$('cfree').checked=false;$('pub').textContent='Publish'}
+async function items(){const d=(await F.getDocs(F.collection(db,'content'))).docs;$('items').replaceChildren(...(d.length?d.map(x=>{const c=x.data(),box=el('div',`${c.type==='test'?'Test':'Notes'} · ${c.cls} · ${c.subject}\n${c.chapter} · ${c.free?'Free':'Paid'}`,'card'),e=el('button','Edit'),r=el('button','Delete','bad');
+e.onclick=()=>{eid=x.id;$('ctype').value=c.type;$('ccls').value=c.cls;$('csub').value=c.subject;$('cch').value=c.chapter;$('cfree').checked=c.free;$('ctext').value=c.text||'';$('cvid').value=c.link||'';$('cmin').value=c.minutes||10;$('cqs').value=(c.questions||[]).map(q=>[q.q,...q.o,q.tip].join(' | ')).join('\n');$('pub').textContent='Save and publish';scrollTo(0,0)};
+r.onclick=()=>run(async()=>{if(!confirm('Delete '+c.chapter+'?'))return;await F.deleteDoc(x.ref);await items()});box.append(e,r);return box}):[el('p','Nothing published yet')]))}
+$('gocontent').onclick=()=>run(async()=>{clearForm();await items();show('content')});$('cback').onclick=()=>run(load);$('cnew').onclick=clearForm;
+$('pub').onclick=()=>run(async()=>{const type=$('ctype').value,chapter=$('cch').value.trim(),link=$('cvid').value.trim();if(!chapter)return say('Enter the chapter name.');if(link&&!link.startsWith('https://'))return say('The link must start with https://');
+const d={type,cls:$('ccls').value,subject:$('csub').value,chapter,free:$('cfree').checked,link,updated:F.serverTimestamp()};
+if(type==='note'){d.text=$('ctext').value.trim();if(!d.text&&!link)return say('Add notes or a link.')}else{const rows=$('cqs').value.split('\n').map(l=>l.split('|').map(p=>p.trim())).filter(p=>p.join(''));const bad=rows.findIndex(p=>p.length<5||p.slice(0,5).some(v=>!v)||new Set(p.slice(1,5)).size<4);
+if(!rows.length||bad>=0)return say(rows.length?'Check question '+(bad+1)+': need question and 4 different options.':'Add at least one question.');d.questions=rows.map(p=>({q:p[0],o:p.slice(1,5),tip:p[5]||''}));d.minutes=Math.max(1,+$('cmin').value||10)}
+await F.setDoc(eid?F.doc(db,'content',eid):F.doc(F.collection(db,'content')),d);clearForm();await items();say('Published.')});
+$('q').oninput=draw;$('back').onclick=$('reload').onclick=()=>run(load);$('out').onclick=()=>A.signOut(auth);
+$('google').onclick=()=>run(()=>A.signInWithPopup(auth,new A.GoogleAuthProvider()));
+$('forgot').onclick=()=>{const e=$('le').value.trim();if(!OPS.includes(e))return say('Type your operator email first.');run(async()=>{await A.sendPasswordResetEmail(auth,e);say('Reset link sent. Check Spam too.')})};
+$('elogin').onclick=()=>run(()=>A.signInWithEmailAndPassword(auth,$('le').value,$('lp').value));
+A.onAuthStateChanged(auth,async u=>{if(!u)return show('login');if(!u.emailVerified||!OPS.includes(u.email)){await A.signOut(auth);return say('This account is not an operator.')}$('lp').value='';run(load)});
+</script></body></html>
